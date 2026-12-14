@@ -1,9 +1,6 @@
-systems-jackal/UnityBridge-Isp-Billingsystems-jackal/UnityBridge-Isp-Billingmarkdown
-# Unity Bridge
+![Unity Bridge](assets/logo.png)
 
 > **Bridging trust and technology – Your bridge to a secure unified digital ecosystem.**
-
-![Unity Bridge](assets/favicon.png)
 
 ---
 
