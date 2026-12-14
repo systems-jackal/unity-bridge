@@ -3,7 +3,7 @@ systems-jackal/UnityBridge-Isp-Billingsystems-jackal/UnityBridge-Isp-Billingmark
 
 > **Bridging trust and technology – Your bridge to a secure unified digital ecosystem.**
 
-![Unity Bridge](images/logo.png)
+![Unity Bridge](assets/favicon.png)
 
 ---
 
