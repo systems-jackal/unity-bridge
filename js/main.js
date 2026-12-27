@@ -1,21 +1,41 @@
 'use strict';
 
-/* cursor effect removed */
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const navbar = document.getElementById('navbar');
+const navOffset = () => (navbar ? navbar.offsetHeight : 68) + 10;
 
 
 /* ── NAVBAR SCROLL + ACTIVE LINKS ── */
 (function () {
-    const header = document.getElementById('navbar');
-    const navLinks = document.querySelectorAll('.nav-links a');
+    const links = document.querySelectorAll('.nav-links a');
     const sections = document.querySelectorAll('section[id]');
-    function onScroll() {
-        header.classList.toggle('scrolled', window.scrollY > 50);
+    let ticking = false;
+
+    function update() {
+        ticking = false;
+        if (navbar) navbar.classList.toggle('scrolled', window.scrollY > 50);
+
         let current = '';
-        sections.forEach(s => { if (window.scrollY >= s.offsetTop - 130) current = s.id; });
-        navLinks.forEach(a => { a.classList.toggle('active', a.getAttribute('href') === '#' + current); });
+        sections.forEach(s => {
+            if (s.getBoundingClientRect().top <= navOffset() + 50) current = s.id;
+        });
+        // A short last section may never reach the top, so check for page bottom
+        const atBottom = window.scrollY > 0 &&
+            window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+        if (atBottom && sections.length) current = sections[sections.length - 1].id;
+
+        links.forEach(a => {
+            const active = a.getAttribute('href') === '#' + current;
+            a.classList.toggle('active', active);
+            if (active) a.setAttribute('aria-current', 'location');
+            else a.removeAttribute('aria-current');
+        });
     }
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
+
+    window.addEventListener('scroll', () => {
+        if (!ticking) { ticking = true; requestAnimationFrame(update); }
+    }, { passive: true });
+    update();
 })();
 
 
@@ -23,63 +43,61 @@
 (function () {
     const btn = document.getElementById('hamburger');
     const menu = document.getElementById('navLinks');
-    const header = document.getElementById('navbar');
     if (!btn || !menu) return;
+    const isOpen = () => menu.classList.contains('open');
 
-    function openMenu() {
-        btn.classList.add('open'); menu.classList.add('open');
-        btn.setAttribute('aria-expanded', 'true');
-        document.body.style.overflow = 'hidden';
-    }
-    function closeMenu() {
-        btn.classList.remove('open'); menu.classList.remove('open');
-        btn.setAttribute('aria-expanded', 'false');
-        document.body.style.overflow = '';
+    function setMenu(open) {
+        btn.classList.toggle('open', open);
+        menu.classList.toggle('open', open);
+        btn.setAttribute('aria-expanded', String(open));
+        document.body.style.overflow = open ? 'hidden' : '';
     }
 
+    btn.setAttribute('aria-controls', 'navLinks');
     btn.addEventListener('click', e => {
         e.stopPropagation();
-        menu.classList.contains('open') ? closeMenu() : openMenu();
+        setMenu(!isOpen());
+        // Keyboard activation (detail 0): move focus into the menu once it is visible
+        if (isOpen() && e.detail === 0) setTimeout(() => menu.querySelector('a')?.focus(), 100);
     });
-    menu.querySelectorAll('a').forEach(a => a.addEventListener('click', closeMenu));
-    document.addEventListener('click', e => { if (menu.classList.contains('open') && !header.contains(e.target)) closeMenu(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.classList.contains('open')) closeMenu(); });
-    window.addEventListener('resize', () => { if (window.innerWidth > 768) closeMenu(); });
+    menu.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setMenu(false)));
+    document.addEventListener('click', e => {
+        if (isOpen() && !menu.contains(e.target)) setMenu(false);
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && isOpen()) { setMenu(false); btn.focus(); }
+    });
+    window.matchMedia('(min-width: 769px)').addEventListener('change', e => {
+        if (e.matches) setMenu(false);
+    });
 })();
 
 
-/* ── SMOOTH SCROLL ── */
-document.querySelectorAll('a[href^="#"]').forEach(a => {
-    a.addEventListener('click', function (e) {
-        const target = document.querySelector(this.getAttribute('href'));
-        if (!target) return;
-        e.preventDefault();
-        const offset = (document.getElementById('navbar') || { offsetHeight: 68 }).offsetHeight + 10;
-        window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - offset, behavior: 'smooth' });
+/* ── SMOOTH SCROLL (native, keeps URL hash and focus) ── */
+(function () {
+    if (!reducedMotion) document.documentElement.style.scrollBehavior = 'smooth';
+    document.querySelectorAll('section[id]').forEach(s => {
+        s.style.scrollMarginTop = navOffset() + 'px';
     });
-});
+})();
 
 
-/* ── HERO PARTICLES (orange theme) ── */
+/* ── HERO PARTICLES ── */
 (function () {
     const canvas = document.getElementById('heroCanvas');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    let W, H;
-    const COUNT = 80;
-    const mouse = { x: -999, y: -999 };
+    const ctx = canvas && canvas.getContext('2d');
+    if (!ctx) return;
+
+    const hero = canvas.parentElement;
     const COLOR = '#00B4D8';
+    const mouse = { x: -999, y: -999 };
+    let W = 0, H = 0, pts = [], frameId = null, onScreen = true;
 
-    function resize() {
-        W = canvas.width = canvas.offsetWidth;
-        H = canvas.height = canvas.offsetHeight;
-    }
-
-    class P {
+    class Particle {
         constructor() { this.init(true); }
         init(rand) {
-            this.x = Math.random() * (W || 800);
-            this.y = rand ? Math.random() * (H || 600) : (H || 600) + 10;
+            this.x = Math.random() * W;
+            this.y = rand ? Math.random() * H : H + 10;
             this.r = 0.6 + Math.random() * 1.6;
             this.vx = (Math.random() - 0.5) * 0.3;
             this.vy = -(0.2 + Math.random() * 0.5);
@@ -90,100 +108,94 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
         update() {
             this.x += this.vx; this.y += this.vy; this.life++;
             const dx = this.x - mouse.x, dy = this.y - mouse.y;
-            const d = Math.sqrt(dx * dx + dy * dy);
-            if (d < 100 && d > 0) { const f = (100 - d) / 100; this.x += dx / d * f * 1.2; this.y += dy / d * f * 1.2; }
+            const d = Math.hypot(dx, dy);
+            if (d > 0 && d < 100) {
+                const f = (100 - d) / 100 * 1.2;
+                this.x += dx / d * f; this.y += dy / d * f;
+            }
             if (this.life >= this.max) this.init(false);
         }
-        alpha() {
-            const p = this.life / this.max;
-            if (p < 0.15) return this.peak * (p / 0.15);
-            if (p > 0.75) return this.peak * (1 - (p - 0.75) / 0.25);
-            return this.peak;
-        }
         draw() {
-            ctx.save();
-            ctx.globalAlpha = this.alpha();
+            const p = this.life / this.max;
+            const fade = p < 0.15 ? p / 0.15 : p > 0.75 ? (1 - p) / 0.25 : 1;
+            ctx.globalAlpha = Math.max(0, this.peak * fade);
             ctx.fillStyle = COLOR;
-            ctx.shadowColor = COLOR;
-            ctx.shadowBlur = this.r * 3;
-            ctx.beginPath(); ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+            ctx.fill();
         }
     }
 
-    let pts = [];
-
-    function lines() {
+    function render(move) {
+        ctx.clearRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 0.7;
         for (let i = 0; i < pts.length; i++) {
             for (let j = i + 1; j < pts.length; j++) {
-                const dx = pts[i].x - pts[j].x, dy = pts[i].y - pts[j].y;
-                const d = Math.sqrt(dx * dx + dy * dy);
+                const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
                 if (d < 120) {
-                    ctx.save();
                     ctx.strokeStyle = `rgba(0,180,216,${(1 - d / 120) * 0.07})`;
-                    ctx.lineWidth = 0.7;
-                    ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[j].x, pts[j].y); ctx.stroke();
-                    ctx.restore();
+                    ctx.beginPath();
+                    ctx.moveTo(pts[i].x, pts[i].y);
+                    ctx.lineTo(pts[j].x, pts[j].y);
+                    ctx.stroke();
                 }
             }
         }
+        pts.forEach(p => { if (move) p.update(); p.draw(); });
     }
 
-    function frame() {
-        ctx.clearRect(0, 0, W, H);
-        lines();
-        pts.forEach(p => { p.update(); p.draw(); });
-        requestAnimationFrame(frame);
+    function loop() { render(true); frameId = requestAnimationFrame(loop); }
+
+    function setRunning() {
+        const run = onScreen && !reducedMotion;
+        if (run && frameId === null) loop();
+        if (!run && frameId !== null) { cancelAnimationFrame(frameId); frameId = null; }
+    }
+
+    function resize() {
+        const w = canvas.offsetWidth, h = canvas.offsetHeight;
+        const widthChanged = w !== W;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = w; H = h;
+        canvas.width = W * dpr; canvas.height = H * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        // Only rebuild on width changes, so mobile address bars do not reset particles
+        if (widthChanged) pts = Array.from({ length: W < 768 ? 40 : 80 }, () => new Particle());
+        render(false);
     }
 
     resize();
-    pts = Array.from({ length: COUNT }, () => new P());
-    frame();
-
-    canvas.addEventListener('mousemove', e => {
+    window.addEventListener('resize', resize);
+    hero.addEventListener('mousemove', e => {
         const r = canvas.getBoundingClientRect();
         mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
     });
-    canvas.addEventListener('mouseleave', () => { mouse.x = -999; mouse.y = -999; });
-    window.addEventListener('resize', () => { resize(); pts.forEach(p => p.init(true)); });
+    hero.addEventListener('mouseleave', () => { mouse.x = mouse.y = -999; });
+    if ('IntersectionObserver' in window) {
+        new IntersectionObserver(([entry]) => {
+            onScreen = entry.isIntersecting; setRunning();
+        }).observe(canvas);
+    }
+    setRunning();
 })();
 
 
-/* ── SCROLL REVEAL (robust version) ── */
+/* ── SCROLL REVEAL ── */
 (function () {
     const items = document.querySelectorAll('.ri');
-    if (!items.length) return;
-
-    // No IntersectionObserver support — show everything immediately
-    if (!('IntersectionObserver' in window)) {
+    if (reducedMotion || !('IntersectionObserver' in window)) {
         items.forEach(el => el.classList.add('visible'));
         return;
     }
-
     const obs = new IntersectionObserver(entries => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                const delay = entry.target.classList.contains('ri-d') ? 150 : 0;
-                setTimeout(() => entry.target.classList.add('visible'), delay);
-                obs.unobserve(entry.target);
-            }
+        entries.forEach(({ isIntersecting, target }) => {
+            if (!isIntersecting) return;
+            setTimeout(() => target.classList.add('visible'), target.classList.contains('ri-d') ? 150 : 0);
+            obs.unobserve(target);
         });
-    }, { threshold: 0, rootMargin: '0px' });
-
+    }, { threshold: 0, rootMargin: '0px 0px -40px 0px' });
     items.forEach(el => obs.observe(el));
-
-    // Show elements already in viewport immediately on load
-    window.addEventListener('load', () => {
-        items.forEach(el => {
-            const rect = el.getBoundingClientRect();
-            if (rect.top < window.innerHeight) el.classList.add('visible');
-        });
-    }, { once: true });
-
-    // Hard fallback — force-show anything still hidden after 1.5s
-    setTimeout(() => {
-        document.querySelectorAll('.ri:not(.visible)').forEach(el => el.classList.add('visible'));
-    }, 1500);
 })();
 
 
@@ -192,50 +204,71 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
     const form = document.getElementById('contact-form');
     const success = document.getElementById('form-success');
     const btn = document.getElementById('submitBtn');
-    if (!form) return;
+    if (!form || !btn) return;
+
+    const ERROR_COLOR = '#E5484D';
+    const fields = ['#name', '#email', '#message']
+        .map(s => form.querySelector(s)).filter(Boolean);
+
+    const status = document.createElement('p');
+    status.className = 'form-error';
+    status.setAttribute('role', 'alert');
+    status.style.cssText = `color:${ERROR_COLOR};font-size:.85rem;text-align:center;margin-top:.5rem`;
+    btn.after(status);
+
+    function mark(field, invalid) {
+        field.style.borderColor = invalid ? ERROR_COLOR : '';
+        field.setAttribute('aria-invalid', String(invalid));
+    }
+
+    function setLoading(loading) {
+        btn.disabled = loading;
+        const text = btn.querySelector('.btn-text');
+        const spinner = btn.querySelector('.btn-loading');
+        if (text) text.style.display = loading ? 'none' : 'flex';
+        if (spinner) spinner.style.display = loading ? 'flex' : 'none';
+    }
+
+    fields.forEach(f => f.addEventListener('input', () => {
+        mark(f, false); status.textContent = '';
+    }));
 
     form.addEventListener('submit', async e => {
         e.preventDefault();
-        const name = form.querySelector('#name');
-        const mail = form.querySelector('#email');
-        const msg = form.querySelector('#message');
-        let ok = true;
-        [name, mail, msg].forEach(f => {
-            f.style.borderColor = f.value.trim() ? '' : '#00B4D8';
-            if (!f.value.trim()) ok = false;
-        });
-        if (!ok) return;
+        if (btn.disabled) return;
 
-        const txtEl = btn.querySelector('.btn-text');
-        const loadEl = btn.querySelector('.btn-loading');
-        btn.disabled = true;
-        txtEl.style.display = 'none';
-        loadEl.style.display = 'flex';
+        const invalid = fields.filter(f => !f.value.trim() || !f.checkValidity());
+        fields.forEach(f => mark(f, invalid.includes(f)));
+        if (invalid.length) {
+            status.textContent = 'Please complete the highlighted fields with valid details.';
+            invalid[0].focus();
+            return;
+        }
+
+        status.textContent = '';
+        setLoading(true);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
 
         try {
             const res = await fetch(form.action, {
-                method: 'POST', body: new FormData(form),
-                headers: { Accept: 'application/json' }
+                method: 'POST',
+                body: new FormData(form),
+                headers: { Accept: 'application/json' },
+                signal: controller.signal
             });
-            if (res.ok) {
-                form.style.display = 'none';
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            form.style.display = 'none';
+            if (success) {
                 success.style.display = 'flex';
-            } else { throw new Error(); }
-        } catch {
-            btn.disabled = false;
-            txtEl.style.display = 'flex';
-            loadEl.style.display = 'none';
-            let err = form.querySelector('.form-error');
-            if (!err) {
-                err = document.createElement('p');
-                err.className = 'form-error';
-                err.style.cssText = 'color:#00B4D8;font-size:.85rem;text-align:center;margin-top:.5rem';
-                btn.after(err);
+                success.tabIndex = -1;
+                success.focus();
             }
-            err.textContent = 'Something went wrong. Please email hello@unitybridge.com directly.';
+        } catch {
+            status.textContent = 'Your message was not confirmed as sent. Please email hello@unitybridge.com.';
+            setLoading(false);
+        } finally {
+            clearTimeout(timer);
         }
-    });
-    form.querySelectorAll('input,textarea').forEach(f => {
-        f.addEventListener('input', () => { f.style.borderColor = ''; });
     });
 })();
